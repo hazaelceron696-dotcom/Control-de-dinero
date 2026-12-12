@@ -1,0 +1,440 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101827">
+<title>Control de Dinero</title>
+
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b1120;color:#f1f5f9;font-family:Arial,sans-serif}
+header{background:#101827;padding:25px 18px;border-bottom:1px solid #29384d}
+.container,main{max-width:850px;margin:auto}
+.logo{color:#22c58b;font-size:12px;letter-spacing:2px;font-weight:bold}
+h1{font-size:27px;margin:10px 0 5px}
+.subtitle{color:#94a3b8;font-size:13px}
+main{padding:20px 15px}
+.card{background:#151f30;border:1px solid #29384d;border-radius:15px;padding:20px;margin-bottom:15px}
+.label{color:#94a3b8;font-size:12px;margin-bottom:10px}
+.balance{font-size:clamp(32px,8vw,43px);font-weight:bold;color:#22c58b;overflow-wrap:anywhere}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.number{font-size:22px;font-weight:bold}
+.green{color:#22c58b}
+.red{color:#fb7185}
+.small{font-size:12px;color:#94a3b8;margin-top:6px}
+label{display:block;font-size:13px;color:#cbd5e1;margin-top:12px}
+input{width:100%;padding:15px;border-radius:10px;border:1px solid #34445c;background:#0d1726;color:white;font-size:16px;margin:8px 0;outline:none}
+input:focus{border-color:#22c58b}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+button{border:0;padding:14px;border-radius:9px;font-weight:bold;font-size:14px;cursor:pointer}
+button:active{transform:scale(.98)}
+.add{background:#22c58b;color:#052b1d}
+.withdraw{background:#e65c72;color:white}
+.tools{background:#25364b;color:white}
+.danger{background:#49212c;color:#ff9aaa;width:100%;margin-top:10px}
+.notice{font-size:12px;margin-top:12px;color:#22c58b;min-height:15px}
+.history{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:15px 0;border-bottom:1px solid #29384d}
+.history:last-child{border:0}
+.history-date{font-size:13px;font-weight:bold}
+.history-time{font-size:11px;color:#94a3b8;margin-top:5px}
+.history-reason{font-size:12px;color:#cbd5e1;margin-top:7px;overflow-wrap:anywhere}
+.history-amount{font-size:16px;font-weight:bold;text-align:right}
+.history-type{font-size:11px;margin-top:5px;text-align:right}
+.delete{background:#49212c;color:#ff9aaa;padding:7px 10px;font-size:11px;margin-top:7px}
+.empty{text-align:center;color:#94a3b8;padding:30px 5px}
+footer{text-align:center;color:#94a3b8;font-size:11px;padding:20px}
+@media(max-width:380px){.history-amount{font-size:14px}.card{padding:16px}}
+</style>
+</head>
+
+<body>
+
+<header>
+<div class="container">
+<div class="logo">PERSONAL FINANCE</div>
+<h1>Control de dinero</h1>
+<div class="subtitle">Registro de entradas, retiros y movimientos</div>
+</div>
+</header>
+
+<main>
+
+<section class="card">
+<div class="label">SALDO DISPONIBLE</div>
+<div class="balance" id="balance">$0.00</div>
+<div class="small">Dinero que actualmente queda</div>
+</section>
+
+<div class="grid">
+<section class="card">
+<div class="label">TOTAL ENTREGADO</div>
+<div class="number green" id="income">$0.00</div>
+</section>
+<section class="card">
+<div class="label">TOTAL RETIRADO</div>
+<div class="number red" id="expense">$0.00</div>
+</section>
+</div>
+
+<section class="card">
+<div class="label">REGISTRAR MOVIMIENTO</div>
+
+<label for="amount">Cantidad en pesos mexicanos</label>
+<input id="amount" type="number" min="0.01" step="0.01" placeholder="0.00" inputmode="decimal">
+
+<label for="reason">Motivo del movimiento</label>
+<input id="reason" type="text" maxlength="120" placeholder="Ej. Compra, préstamo, abono...">
+
+<div class="actions">
+<button type="button" class="add" id="addButton">+ Agregar dinero</button>
+<button type="button" class="withdraw" id="withdrawButton">− Retirar dinero</button>
+</div>
+
+<div class="notice" id="notice" role="status"></div>
+</section>
+
+<section class="card">
+<h3 style="margin-top:0">Historial de movimientos</h3>
+<input type="search" id="search" placeholder="Buscar por fecha, cantidad o motivo...">
+<div id="history"></div>
+</section>
+
+<section class="card">
+<div class="label">RESPALDO Y ADMINISTRACIÓN</div>
+<div class="actions">
+<button type="button" class="tools" id="backupButton">↓ Descargar respaldo</button>
+<button type="button" class="tools" id="importButton">↑ Importar respaldo</button>
+</div>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<button type="button" class="danger" id="clearButton">Eliminar todos los movimientos</button>
+</section>
+
+</main>
+
+<footer>
+Sistema de control financiero personal<br>
+Guardado automático en este dispositivo
+</footer>
+
+<script>
+"use strict";
+
+const KEY = "control_dinero_v2";
+
+const $ = id => document.getElementById(id);
+
+function load(){
+ try {
+  const data = JSON.parse(localStorage.getItem(KEY) || "[]");
+  if(!Array.isArray(data)) throw Error();
+  return data.filter(r =>
+   r && typeof r.id === "string" &&
+   (r.type === "entrada" || r.type === "salida") &&
+   Number.isFinite(r.amount) && r.amount > 0 &&
+   typeof r.date === "string" &&
+   Number.isFinite(Date.parse(r.date))
+  ).map(r => ({
+   ...r,
+   reason: typeof r.reason === "string" ? r.reason : "Sin motivo"
+  }));
+ } catch(e) {
+  alert("No se pudieron leer los registros guardados.");
+  return [];
+ }
+}
+
+let records = load();
+
+function save(){
+ try {
+  localStorage.setItem(KEY, JSON.stringify(records));
+  return true;
+ } catch(e) {
+  alert("No se pudieron guardar los datos. Descarga un respaldo.");
+  return false;
+ }
+}
+
+function money(n){
+ return new Intl.NumberFormat("es-MX",{
+  style:"currency",currency:"MXN"
+ }).format(n);
+}
+
+function getBalance(){
+ return records.reduce((s,r)=>
+  s + (r.type === "entrada" ? r.amount : -r.amount),0);
+}
+
+function add(type){
+ const amount = Number($("amount").value);
+ const reason = $("reason").value.trim();
+
+ if(!Number.isFinite(amount) || amount <= 0){
+  alert("Introduce una cantidad válida.");
+  $("amount").focus();
+  return;
+ }
+
+ if(!reason){
+  alert("Escribe el motivo del movimiento.");
+  $("reason").focus();
+  return;
+ }
+
+ if(type === "salida" && amount > getBalance()){
+  alert("No puedes retirar más dinero del que hay disponible.");
+  return;
+ }
+
+ const record = {
+  id: Date.now().toString() + "-" + Math.random().toString(36).slice(2),
+  type,
+  amount: Math.round(amount * 100) / 100,
+  reason,
+  date: new Date().toISOString()
+ };
+
+ records.unshift(record);
+
+ if(!save()){
+  records.shift();
+  return;
+ }
+
+ $("amount").value = "";
+ $("reason").value = "";
+ $("notice").textContent = type === "entrada"
+  ? "✓ Entrada registrada correctamente"
+  : "✓ Retiro registrado correctamente";
+
+ render();
+}
+
+function removeRecord(id){
+ const index = records.findIndex(r => r.id === id);
+
+ if(index === -1){
+  alert("No se encontró el movimiento.");
+  return;
+ }
+
+ if(!confirm("¿Deseas eliminar este movimiento?")) return;
+
+ const deleted = records.splice(index,1)[0];
+
+ if(!save()){
+  records.splice(index,0,deleted);
+  return;
+ }
+
+ $("notice").textContent = "✓ Movimiento eliminado correctamente";
+ render();
+}
+
+function render(){
+ let income = 0;
+ let expense = 0;
+
+ records.forEach(r => {
+  if(r.type === "entrada") income += r.amount;
+  else expense += r.amount;
+ });
+
+ $("balance").textContent = money(income-expense);
+ $("income").textContent = money(income);
+ $("expense").textContent = money(expense);
+
+ const history = $("history");
+ const q = $("search").value.toLowerCase().trim();
+
+ history.replaceChildren();
+
+ const filtered = records.filter(r => {
+  const d = new Date(r.date);
+  return d.toLocaleDateString("es-MX").includes(q) ||
+   r.amount.toString().includes(q) ||
+   r.type.includes(q) ||
+   (r.reason || "").toLowerCase().includes(q);
+ });
+
+ if(!filtered.length){
+  const empty = document.createElement("div");
+  empty.className = "empty";
+  empty.textContent = "No hay movimientos registrados.";
+  history.append(empty);
+  return;
+ }
+
+ filtered.forEach(r => {
+  const d = new Date(r.date);
+
+  const item = document.createElement("div");
+  item.className = "history";
+
+  const left = document.createElement("div");
+
+  const date = document.createElement("div");
+  date.className = "history-date";
+  date.textContent = d.toLocaleDateString("es-MX",{
+   day:"2-digit",month:"long",year:"numeric"
+  });
+
+  const time = document.createElement("div");
+  time.className = "history-time";
+  time.textContent = "Hora: " + d.toLocaleTimeString("es-MX",{
+   hour:"2-digit",minute:"2-digit",second:"2-digit"
+  });
+
+  const reason = document.createElement("div");
+  reason.className = "history-reason";
+  reason.textContent = "Motivo: " + (r.reason || "Sin motivo");
+
+  left.append(date,time,reason);
+
+  const right = document.createElement("div");
+
+  const amount = document.createElement("div");
+  amount.className = "history-amount " +
+   (r.type === "entrada" ? "green" : "red");
+  amount.textContent = (r.type === "entrada" ? "+" : "−") + money(r.amount);
+
+  const type = document.createElement("div");
+  type.className = "history-type";
+  type.textContent = r.type === "entrada" ? "ENTRADA" : "RETIRO";
+
+  const del = document.createElement("button");
+  del.type = "button";
+  del.className = "delete";
+  del.textContent = "Eliminar";
+  del.dataset.action = "delete";
+  del.dataset.id = r.id;
+
+  right.append(amount,type,del);
+  item.append(left,right);
+  history.append(item);
+ });
+}
+
+// Eventos de los botones
+
+$("addButton").addEventListener("click", () => add("entrada"));
+$("withdrawButton").addEventListener("click", () => add("salida"));
+
+$("search").addEventListener("input", render);
+
+$("amount").addEventListener("keydown", e => {
+ if(e.key === "Enter") $("reason").focus();
+});
+
+$("reason").addEventListener("keydown", e => {
+ if(e.key === "Enter") add("entrada");
+});
+
+// Delegación de eventos para eliminar movimientos
+$("history").addEventListener("click", e => {
+ const button = e.target.closest('[data-action="delete"]');
+ if(!button) return;
+ removeRecord(button.dataset.id);
+});
+
+// Descargar respaldo
+function backup(){
+ try {
+  const blob = new Blob(
+   [JSON.stringify(records,null,2)],
+   {type:"application/json"}
+  );
+
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "respaldo_dinero.json";
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url),1000);
+ } catch(e) {
+  alert("No se pudo crear el respaldo.");
+ }
+}
+
+$("backupButton").addEventListener("click",backup);
+
+// Importar respaldo
+$("importButton").addEventListener("click",()=>$("file").click());
+
+$("file").addEventListener("change",e => {
+ const file = e.target.files[0];
+ if(!file) return;
+
+ const reader = new FileReader();
+
+ reader.onload = () => {
+  try {
+   const data = JSON.parse(reader.result);
+
+   const valid = Array.isArray(data) && data.every(r =>
+    r && typeof r.id === "string" &&
+    (r.type === "entrada" || r.type === "salida") &&
+    typeof r.amount === "number" &&
+    Number.isFinite(r.amount) && r.amount > 0 &&
+    typeof r.date === "string" &&
+    Number.isFinite(Date.parse(r.date)) &&
+    typeof r.reason === "string" &&
+    r.reason.trim().length > 0
+   );
+
+   if(!valid) throw Error("Datos incorrectos");
+
+   const balance = data.reduce((s,r)=>
+    s + (r.type === "entrada" ? r.amount : -r.amount),0);
+
+   if(balance < -0.001) throw Error("Saldo negativo");
+
+   if(!confirm("¿Reemplazar los registros actuales con este respaldo?")) return;
+
+   const old = records;
+   records = data;
+
+   if(!save()){
+    records = old;
+    return;
+   }
+
+   render();
+   alert("Respaldo restaurado correctamente.");
+
+  } catch(e) {
+   alert("El archivo no es un respaldo válido.");
+  } finally {
+   $("file").value = "";
+  }
+ };
+
+ reader.readAsText(file);
+});
+
+// Eliminar todos los movimientos
+$("clearButton").addEventListener("click",() => {
+ if(!confirm("¿Eliminar absolutamente todos los movimientos?")) return;
+
+ const old = records;
+ records = [];
+
+ if(!save()){
+  records = old;
+  return;
+ }
+
+ $("notice").textContent = "✓ Todos los movimientos fueron eliminados.";
+ render();
+});
+
+render();
+
+</script>
+</body>
+</html>
